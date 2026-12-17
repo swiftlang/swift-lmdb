@@ -4448,6 +4448,9 @@ mdb_env_create(MDB_env **env)
 	e->me_fd = INVALID_HANDLE_VALUE;
 	e->me_lfd = INVALID_HANDLE_VALUE;
 	e->me_mfd = INVALID_HANDLE_VALUE;
+#ifdef _WIN32
+	e->me_ovfd = INVALID_HANDLE_VALUE;
+#endif
 #ifdef MDB_USE_POSIX_SEM
 	e->me_rmutex = SEM_FAILED;
 	e->me_wmutex = SEM_FAILED;
@@ -5647,9 +5650,15 @@ mdb_env_open(MDB_env *env, const char *path, unsigned int flags, mdb_mode_t mode
 	if (rc)
 		goto leave;
 #ifdef _WIN32
-	rc = mdb_fopen(env, &fname, MDB_O_OVERLAPPED, mode, &env->me_ovfd);
-	if (rc)
-		goto leave;
+	/* Overlapped fd for write-through page writes in mdb_page_flush().
+	 * Opening it requires write access, so skip it for RDONLY (which
+	 * can't be reset), allowing read-only envs on unwritable datafiles.
+	 */
+	if (!(flags & MDB_RDONLY)) {
+		rc = mdb_fopen(env, &fname, MDB_O_OVERLAPPED, mode, &env->me_ovfd);
+		if (rc)
+			goto leave;
+	}
 #endif
 
 	if ((flags & (MDB_RDONLY|MDB_NOLOCK)) == MDB_RDONLY) {
